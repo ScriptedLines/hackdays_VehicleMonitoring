@@ -9,15 +9,11 @@ import os
 import google.generativeai as genai
 from datetime import datetime
 
-# -----------------------------
-# CONFIGURATION
-# -----------------------------
 os.environ['KMP_DUPLICATE_LIB_OK'] = 'TRUE'
-genai.configure(api_key="AIzaSyDPDgD9gva7Nje0AiZaSL10QexOuPm2IW8")  # <--- REPLACE WITH YOUR GEMINI API KEY
+genai.configure(api_key="AIzaSyDPDgD9gva7Nje0AiZaSL10QexOuPm2IW8") 
 
-print("🚀 Initializing models...")
+print("Initializing models...")
 
-# --- Real-ESRGAN Upscaler ---
 try:
     upscaler = run_realesrgan(gpu_id=0)
     print("✅ Real-ESRGAN loaded.")
@@ -25,7 +21,6 @@ except Exception as e:
     print(f"⚠️ Error loading upscaler: {e}\nProceeding without it.")
     upscaler = None
 
-# --- PaddleOCR ---
 print("Loading PaddleOCR...")
 ocr = PaddleOCR(
     use_doc_orientation_classify=False,
@@ -33,20 +28,17 @@ ocr = PaddleOCR(
     use_textline_orientation=False,
     lang='en',
 )
-print("✅ PaddleOCR ready.")
+print("PaddleOCR ready.")
 
-# --- YOLO Models ---
 print("Loading YOLO models...")
 yolo_vehicle = YOLO("yolo11m.pt")
 yolo_lic_plate = YOLO("license_plate_detector.pt")
-print("✅ YOLO models loaded.")
+print("YOLO models loaded.")
 
-# --- Video Input ---
 video_path = "run.mp4"
 videoCap = cv2.VideoCapture(video_path)
 frame_count = 0
 
-# --- CSV Output ---
 filename = "traffic_records.csv"
 fields = [
     'id', 'license_plate', 'gemini_corrected_plate',
@@ -59,10 +51,6 @@ with open(filename, 'w', newline='') as csvfile:
 
 vehicle_positions = {}
 vehicle_data = {}
-
-# -----------------------------
-# Helper Functions
-# -----------------------------
 
 def getColours(cls_num):
     random.seed(cls_num)
@@ -103,16 +91,11 @@ OCR Text: "{ocr_text}"
     except Exception as e:
         print("Gemini API Error:", e)
         return "Error"
-
-
-# -----------------------------
-# Main Processing Loop
-# -----------------------------
-print("🎥 Starting video processing...")
+print("Starting video processing...")
 while True:
     ret, frame = videoCap.read()
     if not ret:
-        print("✅ End of video.")
+        print("End of video.")
         break
 
     frame_count += 1
@@ -133,7 +116,6 @@ while True:
                     veh_class_name = veh_class_names[veh_cls]
                     colour = getColours(veh_cls)
 
-                    # --- Create/Update Vehicle Record ---
                     if track_id not in vehicle_data:
                         vehicle_data[track_id] = {
                             'license_plate': 'N/A',
@@ -148,7 +130,6 @@ while True:
                     else:
                         vehicle_data[track_id]['last_seen_frame'] = frame_count
 
-                    # --- Direction Detection ---
                     cy = (y1 + y2) // 2
                     direction = "Pending"
                     if track_id in vehicle_positions:
@@ -159,7 +140,6 @@ while True:
                     vehicle_positions[track_id] = cy
                     vehicle_data[track_id]['direction'] = direction
 
-                    # --- License Plate Association ---
                     for lic_plate_result in results_lic_plate:
                         for lp_box in lic_plate_result.boxes:
                             if lp_box.conf[0] > 0.4:
@@ -174,8 +154,7 @@ while True:
                                     img_rgb = cv2.cvtColor(lic_plate_img, cv2.COLOR_BGR2RGB)
                                     output_img = upscaler.enhance(img_rgb)[0] if upscaler else img_rgb
 
-                                    # --- OCR ---
-                                    print(f"🔍 Track {track_id}: Running OCR...")
+                                    print(f"Track {track_id}: Running OCR...")
                                     ocr_result = ocr.predict(input=output_img)
                                     avg_conf, ocr_text = 0.0, ""
 
@@ -185,14 +164,13 @@ while True:
                                         ocr_text = rec_texts[0]
                                         avg_conf = np.mean(rec_scores)
                                     else:
-                                        print(f"⚠️ Track {track_id}: No text detected.")
+                                        print(f"Track {track_id}: No text detected.")
 
                                     readability = readability_score(gray_plate, avg_conf)
 
-                                    # --- If New Best Plate ---
                                     if readability > vehicle_data[track_id]['best_readability']:
                                         gemini_plate = refine_with_gemini(ocr_text)
-                                        print(f"🧠 Gemini predicted: {gemini_plate}")
+                                        print(f"Gemini predicted: {gemini_plate}")
 
                                         vehicle_data[track_id].update({
                                             'license_plate': ocr_text,
@@ -205,7 +183,6 @@ while True:
                                     cv2.rectangle(frame, (x1_lp, y1_lp), (x2_lp, y2_lp), (0, 255, 0), 2)
                                     break
 
-                    # --- Draw Vehicle Box ---
                     label = (f"ID: {track_id} | {veh_class_name} | "
                              f"Plate: {vehicle_data[track_id]['gemini_corrected_plate']} | "
                              f"{vehicle_data[track_id]['direction']}")
@@ -213,7 +190,6 @@ while True:
                     cv2.putText(frame, label, (x1, max(y1 - 10, 20)),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, colour, 2)
 
-    # --- Write Timed-Out Tracks ---
     lost_track_ids = set(vehicle_data.keys()) - current_track_ids
     tracks_to_delete = set()
     for track_id in lost_track_ids:
@@ -237,9 +213,6 @@ while True:
     if cv2.waitKey(10) & 0xFF == ord("q"):
         break
 
-# -----------------------------
-# Cleanup
-# -----------------------------
 videoCap.release()
 cv2.destroyAllWindows()
 
@@ -253,4 +226,4 @@ with open(filename, 'a', newline='') as csvfile:
             f"{data['best_readability']:.2f}", data['timestamp']
         ])
 
-print(f"✅ Processing complete. Results saved to {filename}")
+print(f"Processing complete. Results saved to {filename}")
